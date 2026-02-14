@@ -1,0 +1,105 @@
+name: Deployment workflow
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    env:
+      IMAGE_NAME: n8n
+      BRANCH: ${{ github.ref_name }}
+
+    steps:
+    - name: Validate required secrets and variables
+      run: |
+        MISSING_VARS=()
+        
+        # Check secrets
+        [[ -z "${{ secrets.DB_POSTGRESDB_PASSWORD }}" ]] && MISSING_VARS+=("DB_POSTGRESDB_PASSWORD (secret)")
+        [[ -z "${{ secrets.N8N_ENCRYPTION_KEY }}" ]] && MISSING_VARS+=("N8N_ENCRYPTION_KEY (secret)")
+        [[ -z "${{ secrets.SSH_PRIVATE_KEY }}" ]] && MISSING_VARS+=("SSH_PRIVATE_KEY (secret)")
+
+        # Check variables
+        [[ -z "${{ vars.DB_POSTGRESDB_DATABASE }}" ]] && MISSING_VARS+=("DB_POSTGRESDB_DATABASE (variable)")
+        [[ -z "${{ vars.DB_POSTGRESDB_HOST }}" ]] && MISSING_VARS+=("DB_POSTGRESDB_HOST (variable)")
+        [[ -z "${{ vars.DB_POSTGRESDB_USER }}" ]] && MISSING_VARS+=("DB_POSTGRESDB_USER (variable)")
+        [[ -z "${{ vars.DOCKER_DATA }}" ]] && MISSING_VARS+=("DOCKER_DATA (variable)")
+        [[ -z "${{ vars.N8N_HOST }}" ]] && MISSING_VARS+=("N8N_HOST (variable)")
+        [[ -z "${{ vars.PROJECT_PATH }}" ]] && MISSING_VARS+=("PROJECT_PATH (variable)")
+        [[ -z "${{ vars.SSH_HOST }}" ]] && MISSING_VARS+=("SSH_HOST (variable)")
+        [[ -z "${{ vars.SSH_USER }}" ]] && MISSING_VARS+=("SSH_USER (variable)")
+
+        if [ ${#MISSING_VARS[@]} -gt 0 ]; then
+          echo "❌ Error: The following required secrets/variables are missing:"
+          printf '  - %s\n' "${MISSING_VARS[@]}"
+          exit 1
+        fi
+        
+        echo "✅ All required secrets and variables are present"
+      
+    - name: Checkout code
+      uses: actions/checkout@v2
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Setup SSH
+      uses: webfactory/ssh-agent@v0.9.0
+      with:
+        ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Setup known_hosts
+      run: |
+        mkdir -p ~/.ssh
+        ssh-keyscan -H ${{ vars.SSH_HOST }} >> ~/.ssh/known_hosts
+
+    - name: Build Docker image
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        push: false
+        tags: |
+          ${{ env.IMAGE_NAME}}:${{ env.BRANCH }}
+          ${{ env.IMAGE_NAME }}:${{ github.sha }}
+        load: true
+        no-cache: true
+
+    - name: Push Docker image
+      run: |
+        docker save ${{ env.IMAGE_NAME}}:${{ env.BRANCH }} | gzip | \
+        ssh ${{ vars.SSH_USER }}@${{ vars.SSH_HOST }} "gunzip | docker load"
+
+    - name: Deploy Docker Compose project
+      run: |
+        ssh ${{ vars.SSH_USER }}@${{ vars.SSH_HOST }} << EOF
+          set -e
+          cd ${{ vars.PROJECT_PATH }}
+
+          echo "Synchronizing repository in ${{ vars.PROJECT_PATH }}"
+          git fetch origin
+          git checkout ${{ env.BRANCH }}
+          git reset --hard origin/${{ env.BRANCH }}
+          git clean -fd
+
+          echo "Updating .env file from variables and secrets"
+          printf '%s\n' \
+            "DOCKER_DATA=${{ vars.DOCKER_DATA }}" \
+            "" \
+            "# Core" \
+            "N8N_HOST=${{ vars.N8N_HOST }}" \
+            "N8N_ENCRYPTION_KEY=${{ secrets.N8N_ENCRYPTION_KEY }}" \
+            "" \
+            "# Database" \
+            "DB_POSTGRESDB_HOST=${{ vars.DB_POSTGRESDB_HOST }}" \
+            "DB_POSTGRESDB_DATABASE=${{ vars.DB_POSTGRESDB_DATABASE }}" \
+            "DB_POSTGRESDB_USER=${{ vars.DB_POSTGRESDB_USER }}" \
+            "DB_POSTGRESDB_PASSWORD=${{ secrets.DB_POSTGRESDB_PASSWORD }}" \
+          > .env
+
+          echo "Restarting Docker"
+          docker compose up -d --remove-orphans
+          docker image prune -f
+        EOF

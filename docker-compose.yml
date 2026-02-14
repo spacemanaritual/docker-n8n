@@ -1,0 +1,38 @@
+services:
+
+  n8n:
+    build: .
+    restart: unless-stopped
+    container_name: n8n
+    environment:
+      # Core
+      - N8N_HOST=${N8N_HOST}
+      - N8N_PORT=${N8N_PORT-5678}
+      - N8N_PROTOCOL=${N8N_PROTOCOL-https}
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      - N8N_TRUST_PROXY=true
+      - NODES_EXCLUDE="[]"
+      - WEBHOOK_URL=${N8N_PROTOCOL-https}://${N8N_HOST}/
+
+      # Database
+      - DB_TYPE=${DB_TYPE-postgresdb}
+      - DB_POSTGRESDB_HOST=${DB_POSTGRESDB_HOST}
+      - DB_POSTGRESDB_PORT=${DB_POSTGRESDB_PORT-5432}
+      - DB_POSTGRESDB_DATABASE=${DB_POSTGRESDB_DATABASE}
+      - DB_POSTGRESDB_USER=${DB_POSTGRESDB_USER}
+      - DB_POSTGRESDB_PASSWORD=${DB_POSTGRESDB_PASSWORD}
+      
+      # Runtime
+      - NODE_ENV=production
+      - GENERIC_TIMEZONE=${TZ-America/Toronto}
+      - TZ=${TZ-America/Toronto}
+
+    volumes:
+      - ${DOCKER_DATA-./data}/n8n/data:/home/node/.n8n
+      - ${DOCKER_DATA-./data}/n8n/files:/files
+
+networks:
+  default:
+    name: proxy
+    external: true
