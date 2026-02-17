@@ -24,6 +24,7 @@ jobs:
 
         # Check variables
         [[ -z "${{ vars.DB_POSTGRESDB_DATABASE }}" ]] && MISSING_VARS+=("DB_POSTGRESDB_DATABASE (variable)")
+        [[ -z "${{ vars.DB_POSTGRESDB_SCHEMA }}" ]] && MISSING_VARS+=("DB_POSTGRESDB_SCHEMA (variable)")
         [[ -z "${{ vars.DB_POSTGRESDB_HOST }}" ]] && MISSING_VARS+=("DB_POSTGRESDB_HOST (variable)")
         [[ -z "${{ vars.DB_POSTGRESDB_USER }}" ]] && MISSING_VARS+=("DB_POSTGRESDB_USER (variable)")
         [[ -z "${{ vars.DOCKER_DATA }}" ]] && MISSING_VARS+=("DOCKER_DATA (variable)")
@@ -95,6 +96,7 @@ jobs:
             "# Database" \
             "DB_POSTGRESDB_HOST=${{ vars.DB_POSTGRESDB_HOST }}" \
             "DB_POSTGRESDB_DATABASE=${{ vars.DB_POSTGRESDB_DATABASE }}" \
+            "DB_POSTGRESDB_SCHEMA=${{ vars.DB_POSTGRESDB_SCHEMA }}" \
             "DB_POSTGRESDB_USER=${{ vars.DB_POSTGRESDB_USER }}" \
             "DB_POSTGRESDB_PASSWORD=${{ secrets.DB_POSTGRESDB_PASSWORD }}" \
           > .env
